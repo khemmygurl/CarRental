@@ -1,0 +1,629 @@
+// ========== API BASE URL ==========
+const API_BASE = '/api';
+
+// ========== VEHICLE DATA ==========
+const VEHICLES = [
+    { id: 1, name: 'Toyota Innova', type: 'MPV', price: 2400, year: 2023, seats: 7, transmission: 'Automatic', fuel: 'Diesel' },
+    { id: 2, name: 'Mitsubishi Mirage G4', type: 'Sedan', price: 1500, year: 2022, seats: 5, transmission: 'Automatic', fuel: 'Petrol' },
+    { id: 3, name: 'Mitsubishi Xpander', type: 'MPV', price: 2500, year: 2023, seats: 7, transmission: 'Automatic', fuel: 'Petrol' },
+    { id: 4, name: 'Toyota Vios', type: 'Sedan', price: 1500, year: 2022, seats: 5, transmission: 'Automatic', fuel: 'Petrol' },
+    { id: 5, name: 'Toyota Fortuner', type: 'SUV', price: 3500, year: 2023, seats: 7, transmission: 'Automatic', fuel: 'Diesel' },
+    { id: 6, name: 'Nissan Urvan', type: 'Van', price: 5000, year: 2021, seats: 12, transmission: 'Manual', fuel: 'Diesel' }
+];
+
+// ========== CORE STATE MANAGEMENT ==========
+let bookings = [];
+let currentUser = null;
+
+async function loadCurrentUser() {
+    try {
+        const response = await fetch(`${API_BASE}/auth/current-user`);
+        if (response.ok) {
+            currentUser = await response.json();
+            return currentUser;
+        }
+        currentUser = null;
+        return null;
+    } catch (error) {
+        console.error('Error loading current user:', error);
+        currentUser = null;
+        return null;
+    }
+}
+
+function getCurrentUser() {
+    return currentUser;
+}
+
+function isAuthenticated() {
+    return currentUser !== null;
+}
+
+function getUserRole() {
+    return currentUser ? currentUser.role : null;
+}
+
+function getVehicleById(vehicleId) {
+    return VEHICLES.find(v => v.id === vehicleId);
+}
+
+async function getSelectedCar() {
+    try {
+        const res = await fetch(`${API_BASE}/session/selected-car`);
+        if (res.ok) return await res.json();
+    } catch (err) {
+        console.error('Error fetching selected car from session:', err);
+    }
+    return null;
+}
+
+async function setSelectedCar(carData) {
+    try {
+        await fetch(`${API_BASE}/session/selected-car`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(carData)
+        });
+        return true;
+    } catch (err) {
+        console.error('Error saving selected car to session:', err);
+        return false;
+    }
+}
+
+// ========== AUTHENTICATION ==========
+async function handleLogin(form) {
+    const email = document.getElementById('email')?.value.trim();
+    const password = document.getElementById('password')?.value;
+
+    if (!email || !password) {
+        alert('Please enter both email and password.');
+        return false;
+    }
+
+    try {
+        const response = await fetch(`${API_BASE}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            alert(data.error || 'Login failed');
+            return false;
+        }
+
+        currentUser = data.user;
+        alert(`Welcome ${data.user.name}! Logging in as ${data.user.role}...`);
+        
+        setTimeout(() => {
+            window.location.href = data.user.role === 'admin' || data.user.role === 'staff' ? 'admin.html' : 'customer.html';
+        }, 500);
+
+    } catch (error) {
+        alert('Error: ' + error.message);
+    }
+
+    return false;
+}
+
+async function handleSignup(form) {
+    const firstName = document.getElementById('firstName')?.value.trim();
+    const lastName = document.getElementById('lastName')?.value.trim();
+    const email = document.getElementById('signupEmail')?.value.trim();
+    const phone = document.getElementById('signupPhone')?.value.trim();
+    const password = document.getElementById('signupPassword')?.value;
+    const confirmPassword = document.getElementById('confirmPassword')?.value;
+
+    if (!firstName || !lastName || !email || !phone || !password) {
+        alert('Please fill in all required fields.');
+        return false;
+    }
+
+    if (password !== confirmPassword) {
+        alert('Passwords do not match.');
+        return false;
+    }
+
+    if (password.length < 6) {
+        alert('Password must be at least 6 characters.');
+        return false;
+    }
+
+    try {
+        const response = await fetch(`${API_BASE}/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email,
+                name: firstName + ' ' + lastName,
+                phone,
+                password
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            alert(data.error || 'Signup failed');
+            return false;
+        }
+
+        alert('Account created successfully! Please login.');
+        window.location.href = 'login.html';
+
+    } catch (error) {
+        alert('Error: ' + error.message);
+    }
+
+    return false;
+}
+
+async function handleLogout() {
+    if (confirm('Are you sure you want to logout?')) {
+        try {
+            await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
+        } catch (error) {
+            console.error('Logout error:', error);
+        }
+
+        currentUser = null;
+        alert('Logged out successfully.');
+        window.location.href = 'index.html';
+    }
+}
+
+// ========== BOOKING MANAGEMENT ==========
+async function loadAllBookings() {
+    try {
+        const response = await fetch(`${API_BASE}/bookings`);
+        if (response.ok) {
+            bookings = await response.json();
+        }
+    } catch (error) {
+        console.error('Error loading bookings:', error);
+    }
+}
+
+async function handleBookingSubmit(form) {
+    if (!isAuthenticated()) {
+        alert('Please login to complete a booking.');
+        window.location.href = 'login.html';
+        return false;
+    }
+
+    const fullName = document.getElementById('fullName')?.value.trim();
+    const email = document.getElementById('email')?.value.trim();
+    const phone = document.getElementById('phone')?.value.trim();
+    const vehicleId = document.getElementById('vehicle')?.value;
+    const pickupDate = document.getElementById('pickup')?.value;
+    const returnDate = document.getElementById('return')?.value;
+    const notes = document.getElementById('additionalNotes')?.value.trim();
+
+    if (!fullName || !email || !phone || !vehicleId || !pickupDate || !returnDate) {
+        alert('Please fill in all required fields.');
+        return false;
+    }
+
+    const vehicle = getVehicleById(parseInt(vehicleId));
+    if (!vehicle) {
+        alert('Invalid vehicle selected.');
+        return false;
+    }
+
+    const pickup = new Date(pickupDate);
+    const returnD = new Date(returnDate);
+    if (returnD <= pickup) {
+        alert('Return date must be after pickup date.');
+        return false;
+    }
+
+    const totalDays = Math.ceil((returnD - pickup) / (1000 * 60 * 60 * 24)) + 1;
+    const totalCost = totalDays * vehicle.price;
+
+    try {
+        const response = await fetch(`${API_BASE}/bookings`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                vehicle_id: parseInt(vehicleId),
+                pickup_date: pickupDate,
+                return_date: returnDate,
+                total_days: totalDays,
+                total_cost: totalCost,
+                notes: notes
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            alert(data.error || 'Booking failed');
+            return false;
+        }
+
+        alert(`Booking confirmed!\n\nBooking ID: #${data.booking.id}\nVehicle: ${data.booking.vehicle}\nTotal Cost: ₱${totalCost.toLocaleString()}\n\nThank you for choosing Yenz Car Rentals.`);
+        
+        form.reset();
+        await loadAllBookings();
+        
+        setTimeout(() => {
+            window.location.href = 'customer.html';
+        }, 1500);
+
+    } catch (error) {
+        alert('Error: ' + error.message);
+    }
+
+    return false;
+}
+
+async function updateBookingStatus(bookingId, newStatus) {
+    try {
+        const response = await fetch(`${API_BASE}/bookings/${bookingId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus })
+        });
+
+        if (!response.ok) {
+            const data = await response.json();
+            alert(data.error || 'Update failed');
+            return false;
+        }
+
+        await loadAllBookings();
+        return true;
+    } catch (error) {
+        alert('Error: ' + error.message);
+        return false;
+    }
+}
+
+async function deleteBooking(bookingId) {
+    if (!confirm('Are you sure you want to delete this booking?')) {
+        return false;
+    }
+
+    try {
+        const response = await fetch(`${API_BASE}/bookings/${bookingId}`, {
+            method: 'DELETE'
+        });
+
+        if (!response.ok) {
+            const data = await response.json();
+            alert(data.error || 'Delete failed');
+            return false;
+        }
+
+        await loadAllBookings();
+        alert('Booking deleted successfully.');
+        return true;
+    } catch (error) {
+        alert('Error: ' + error.message);
+        return false;
+    }
+}
+
+function getBookingById(bookingId) {
+    return bookings.find(b => b.id === bookingId);
+}
+
+function getUserBookings(userEmail) {
+    return bookings.filter(b => b.customer_email === userEmail);
+}
+
+function getAllPendingBookings() {
+    return bookings.filter(b => b.status === 'pending');
+}
+
+// ========== BROWSE PAGE ==========
+async function handleBookNow(button) {
+    if (!isAuthenticated()) {
+        alert('Please login to complete a booking.');
+        window.location.href = 'login.html';
+        return;
+    }
+
+    const carCard = button.closest('.car-card');
+    const carName = carCard.querySelector('h3')?.textContent.trim();
+    const carPrice = carCard.querySelector('.price')?.textContent.trim();
+    const carSpecs = carCard.querySelector('.specs')?.textContent.trim();
+
+    const carData = {
+        name: carName,
+        price: carPrice,
+        specs: carSpecs
+    };
+
+    await setSelectedCar(carData);
+    window.location.href = 'booking.html';
+}
+
+function displayVehicles() {
+    const vehicleGrid = document.querySelector('.vehicle-grid');
+    if (!vehicleGrid) return;
+
+    vehicleGrid.innerHTML = VEHICLES.map(car => `
+        <div class="car-card">
+            <div class="car-img">
+                <img src="assets/placeholder.jpg" alt="${car.name}" style="width: 100%; height: 200px; object-fit: cover; border-radius: 8px 8px 0 0;">
+            </div>
+            <div class="car-info">
+                <h3>${car.name}</h3>
+                <p class="tag">${car.type}</p>
+                <p class="specs">${car.year} • ${car.seats} seats • ${car.transmission} • ${car.fuel}</p>
+                <p class="price">₱${car.price.toLocaleString()}<span>/day</span></p>
+                <button class="book-btn" onclick="handleBookNow(this)">Book Now</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function updateBookingCount() {
+    const counterDisplay = document.querySelector('.booking-count');
+    if (counterDisplay && isAuthenticated()) {
+        const user = getCurrentUser();
+        const userBookings = getUserBookings(user.email);
+        counterDisplay.textContent = `My Bookings (${userBookings.length})`;
+    }
+}
+
+function handleFilter() {
+    const carType = document.querySelector('.filter-group select')?.value;
+    
+    if (!carType || carType === 'All Types') {
+        alert('Please select a car type to filter.');
+        return;
+    }
+
+    const vehicles = document.querySelectorAll('.car-card');
+    let visibleCount = 0;
+
+    vehicles.forEach(vehicle => {
+        const typeTag = vehicle.querySelector('.tag')?.textContent.trim();
+        if (carType === 'All Types' || typeTag === carType) {
+            vehicle.style.display = 'block';
+            visibleCount++;
+        } else {
+            vehicle.style.display = 'none';
+        }
+    });
+
+    if (visibleCount === 0) {
+        alert('No vehicles match your filters.');
+    }
+}
+
+// ========== BOOKING HISTORY ==========
+function displayBookingHistory() {
+    const bookingsList = document.querySelector('#bookings-list-container') || 
+                         document.querySelector('#bookingList') ||
+                         document.querySelector('.history-list');
+
+    if (!bookingsList) return;
+
+    const user = getCurrentUser();
+    if (!user) {
+        bookingsList.innerHTML = '<p style="padding: 20px; text-align: center; color: #999;">Please login to view bookings.</p>';
+        return;
+    }
+
+    const userBookings = getUserBookings(user.email);
+
+    if (userBookings.length === 0) {
+        bookingsList.innerHTML = `
+            <div style="padding: 40px; text-align: center;">
+                <p style="color: #999; margin-bottom: 20px;">No bookings yet.</p>
+                <a href="browse.html" style="color: #007bff; text-decoration: underline; font-weight: bold;">Start booking now!</a>
+            </div>
+        `;
+        return;
+    }
+
+    bookingsList.innerHTML = userBookings.map(booking => `
+        <div class="booking-item" style="padding: 15px; margin-bottom: 10px; border-radius: 6px; background: #f8f8f8; border-left: 4px solid #000; display: flex; justify-content: space-between; align-items: center;">
+            <div class="booking-info">
+                <h4 style="margin: 0 0 8px 0; color: #000; font-weight: 600;">${booking.vehicle}</h4>
+                <p style="margin: 3px 0; font-size: 0.9rem; color: #333;"><i class="fas fa-calendar"></i> ${booking.pickup_date} → ${booking.return_date}</p>
+                <p style="margin: 3px 0; font-size: 0.9rem; color: #333;"><i class="fas fa-phone"></i> ${booking.phone}</p>
+                <p style="margin: 3px 0; font-size: 0.85rem; color: #999;">ID: ${booking.id}</p>
+                <p style="margin: 5px 0 0 0; font-size: 0.9rem; color: #000; font-weight: 600;">₱${booking.total_cost.toLocaleString()}</p>
+            </div>
+            <div class="booking-status">
+                <span style="padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 0.85rem; white-space: nowrap; background: ${getStatusColor(booking.status).bg}; color: ${getStatusColor(booking.status).text};">
+                    ${booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
+                </span>
+            </div>
+        </div>
+    `).join('');
+}
+
+function getStatusColor(status) {
+    const colors = {
+        'pending': { bg: '#fff3cd', text: '#856404' },
+        'confirmed': { bg: '#d4edda', text: '#155724' },
+        'active': { bg: '#d4edda', text: '#155724' },
+        'completed': { bg: '#d1ecf1', text: '#0c5460' },
+        'rejected': { bg: '#f8d7da', text: '#721c24' },
+        'cancelled': { bg: '#f8d7da', text: '#721c24' }
+    };
+    return colors[status] || colors['pending'];
+}
+
+// ========== ADMIN DASHBOARD ==========
+function loadAdminDashboard() {
+    const totalBookings = bookings.length;
+    const activeBookings = bookings.filter(b => b.status === 'confirmed' || b.status === 'active').length;
+    const totalRevenue = bookings.filter(b => b.status === 'completed').reduce((sum, b) => sum + b.total_cost, 0);
+
+    const statCards = document.querySelectorAll('.stat-card');
+    if (statCards.length > 0) {
+        statCards[0].querySelector('h2').textContent = totalBookings;
+        if (statCards[1]) statCards[1].querySelector('h2').textContent = activeBookings;
+        if (statCards[2]) statCards[2].querySelector('h2').textContent = '₱' + totalRevenue.toLocaleString();
+    }
+
+    const tableBody = document.querySelector('.admin-table tbody');
+    if (tableBody) {
+        tableBody.innerHTML = bookings.slice(-5).reverse().map(booking => `
+            <tr>
+                <td>${booking.id}</td>
+                <td>${booking.customer_name}</td>
+                <td><span class="status-badge ${getStatusBadgeClass(booking.status)}">${booking.status.toUpperCase()}</span></td>
+                <td>₱${booking.total_cost.toLocaleString()}</td>
+            </tr>
+        `).join('');
+    }
+}
+
+function getStatusBadgeClass(status) {
+    const classes = {
+        'pending': 'status-pending',
+        'confirmed': 'status-active',
+        'active': 'status-active',
+        'completed': 'status-active',
+        'rejected': 'status-inactive',
+        'cancelled': 'status-inactive'
+    };
+    return classes[status] || 'status-pending';
+}
+
+function displayPendingBookings() {
+    const container = document.querySelector('[data-pending-bookings]');
+    if (!container) return;
+
+    const pending = getAllPendingBookings();
+
+    if (pending.length === 0) {
+        container.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">No pending bookings</p>';
+        return;
+    }
+
+    container.innerHTML = pending.map(booking => `
+        <div class="booking-card" style="border: 1px solid #ddd; padding: 15px; margin-bottom: 10px; border-radius: 6px;">
+            <div style="display: grid; grid-template-columns: 1fr auto; gap: 15px;">
+                <div>
+                    <h4>${booking.id} - ${booking.vehicle}</h4>
+                    <p><strong>Customer:</strong> ${booking.customer_name} (${booking.customer_email})</p>
+                    <p><strong>Dates:</strong> ${booking.pickup_date} → ${booking.return_date}</p>
+                    <p><strong>Cost:</strong> ₱${booking.total_cost.toLocaleString()} | <strong>Days:</strong> ${booking.total_days}</p>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <button onclick="acceptBooking(${booking.id})" style="padding: 8px 12px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;">Accept</button>
+                    <button onclick="rejectBooking(${booking.id})" style="padding: 8px 12px; background: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer;">Reject</button>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function acceptBooking(bookingId) {
+    if (updateBookingStatus(bookingId, 'confirmed')) {
+        alert('Booking confirmed!');
+        displayPendingBookings();
+        loadAdminDashboard();
+    }
+}
+
+function rejectBooking(bookingId) {
+    if (updateBookingStatus(bookingId, 'rejected')) {
+        alert('Booking rejected.');
+        displayPendingBookings();
+        loadAdminDashboard();
+    }
+}
+
+// ========== NAVBAR AUTHENTICATION STATE ==========
+function updateNavbarAuthState() {
+    const authContainer = document.querySelector('.navbar-auth');
+    if (!authContainer) return;
+
+    const user = getCurrentUser();
+
+    if (user) {
+        const roleColor = user.role === 'admin' || user.role === 'staff' ? '#d946ef' : '#3b82f6';
+        authContainer.innerHTML = `
+            <span style="color: #333; font-size: 0.9rem; margin-right: 15px;">
+                Welcome, <strong>${user.name}</strong>
+                <span style="background: ${roleColor}; color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; margin-left: 8px;">${user.role.toUpperCase()}</span>
+            </span>
+            <a href="${user.role === 'admin' || user.role === 'staff' ? 'admin.html' : 'customer.html'}" style="padding: 8px 16px; background: #e7f1ff; color: black; border-radius: 5px; text-decoration: none; font-weight: 500; margin-right: 10px;">Dashboard</a>
+            <button onclick="handleLogout()" style="padding: 8px 16px; background: black; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: 500;">Logout</button>
+        `;
+    } else {
+        authContainer.innerHTML = `
+            <a href="login.html" style="padding: 8px 16px; background: black; color: white; border-radius: 5px; text-decoration: none; font-weight: 500; margin-right: 10px;">Login</a>
+            <a href="signup.html" style="padding: 8px 16px; background: #e7f1ff; color: black; border-radius: 5px; text-decoration: none; font-weight: 500;">Sign Up</a>
+        `;
+    }
+}
+
+// ========== DOM INITIALIZATION ==========
+document.addEventListener('DOMContentLoaded', async () => {
+    // Load user session
+    await loadCurrentUser();
+    updateNavbarAuthState();
+
+    // Load bookings
+    await loadAllBookings();
+    displayVehicles();
+    updateBookingCount();
+    displayBookingHistory();
+    loadAdminDashboard();
+
+    // Booking page initialization
+    const bookingForm = document.getElementById('bookingForm');
+    if (bookingForm) {
+        if (!isAuthenticated()) {
+            alert('Please login to complete a booking.');
+            window.location.href = 'login.html';
+            return;
+        }
+
+        bookingForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleBookingSubmit(bookingForm);
+        });
+
+        const user = getCurrentUser();
+        if (user) {
+            const emailInput = document.getElementById('email');
+            if (emailInput) emailInput.value = user.email;
+
+            const nameInput = document.getElementById('fullName');
+            if (nameInput) nameInput.value = user.name;
+
+            const phoneInput = document.getElementById('phone');
+            if (phoneInput && user.phone) phoneInput.value = user.phone;
+        }
+
+        const selectedCar = await getSelectedCar();
+        if (selectedCar) {
+            const vehicleSelect = document.getElementById('vehicle');
+            if (vehicleSelect) {
+                const vehicle = VEHICLES.find(v => v.name === selectedCar.name);
+                if (vehicle) vehicleSelect.value = vehicle.id;
+            }
+        }
+    }
+
+    // Browse page filters
+    const filterBtn = document.querySelector('.filter-btn');
+    if (filterBtn) {
+        filterBtn.addEventListener('click', handleFilter);
+    }
+
+    // Book now buttons
+    const bookButtons = document.querySelectorAll('.book-btn');
+    bookButtons.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            handleBookNow(btn);
+        });
+    });
+
+    console.log('✅ Application initialized with database backend');
+});
